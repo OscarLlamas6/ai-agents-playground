@@ -1,0 +1,251 @@
+{
+  "id": "S12Basico0000002",
+  "name": "S12 · 02 Webhook con agente de IA",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Ejercicio 2 · El mismo flujo, con un agente de IA\nPOST **/webhook/soporte-ia**. Falta elegir tu credencial de OpenAI en el nodo **Modelo**.",
+        "width": 520,
+        "height": 150,
+        "color": 4
+      },
+      "id": "947f154c-1d5a-5b8b-b54b-d3976fc9d336",
+      "name": "Nota",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        -20
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "soporte-ia",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "2e60e873-f737-5a9d-929c-8094a08e57b3",
+      "name": "Recibir solicitud",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        200
+      ],
+      "webhookId": "d2354bd5-f550-5c86-872c-3e3efa2fb82f"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "b9e54d33-abfd-5a20-aac9-c8a57e2ae576",
+              "leftValue": "={{ $json.body.usuario }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            },
+            {
+              "id": "d650ec38-a9be-5b11-a357-048bdac229fa",
+              "leftValue": "={{ $json.body.problema }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "be9d6b8b-7734-5525-aae6-e3129b6b5099",
+      "name": "¿Solicitud válida?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        260,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.body.usuario }} reporta: {{ $json.body.problema }}",
+        "options": {
+          "systemMessage": "Eres el asistente de la mesa de ayuda de TI de una empresa ficticia. Responde en español, breve y claro. Usa la herramienta estado_servicio para saber cómo está un servicio; no inventes estados. Si no puedes resolverlo, di qué información falta. No ejecutas cambios: solo informas y recomiendas.",
+          "maxIterations": 5
+        }
+      },
+      "id": "67a15e24-d878-5135-9cfa-8e6be31d2f56",
+      "name": "Agente de soporte",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        520,
+        120
+      ]
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "value": "gpt-6-luna",
+          "mode": "id"
+        },
+        "responsesApiEnabled": false,
+        "options": {
+          "temperature": 0.2,
+          "maxRetries": 2,
+          "timeout": 60000
+        }
+      },
+      "id": "0b91e87c-7d04-5831-8167-f5d783cdbc36",
+      "name": "Modelo",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.3,
+      "position": [
+        500,
+        340
+      ],
+      "credentials": {
+        "openAiApi": {
+          "id": "cred-ai-openai",
+          "name": "S12 OpenAI"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "description": "Consulta el estado actual de un servicio de TI. Entrada: nombre del servicio en minúsculas (vpn, correo, erp, wiki).",
+        "language": "javaScript",
+        "jsCode": "const ESTADOS = {\n  vpn: 'degradado: 0 túneles activos desde las 08:15',\n  correo: 'operativo, con retraso de entrega de 5 minutos',\n  erp: 'operativo',\n  wiki: 'operativo, respuesta lenta',\n};\nconst s = String(query).toLowerCase().trim();\nconst clave = Object.keys(ESTADOS).find((k) => s.includes(k));\nreturn clave ? `${clave}: ${ESTADOS[clave]}` : `Servicio desconocido: ${s}. Conocidos: ${Object.keys(ESTADOS).join(', ')}`;"
+      },
+      "id": "2151b753-a657-5fb9-9fae-93ef8789da57",
+      "name": "estado_servicio",
+      "type": "@n8n/n8n-nodes-langchain.toolCode",
+      "typeVersion": 1.3,
+      "position": [
+        660,
+        340
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ estado: 'respondida', respuesta: $json.output }) }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "7ed20576-fe03-520d-bf94-4ea611e1c08e",
+      "name": "Responder 200",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        880,
+        120
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ estado: 'rechazada', error: 'Faltan usuario y problema' }) }}",
+        "options": {
+          "responseCode": 400
+        }
+      },
+      "id": "00bcd080-2af8-5aee-822d-0e8fd670885b",
+      "name": "Responder 400",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        300,
+        420
+      ]
+    }
+  ],
+  "connections": {
+    "Recibir solicitud": {
+      "main": [
+        [
+          {
+            "node": "¿Solicitud válida?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Solicitud válida?": {
+      "main": [
+        [
+          {
+            "node": "Agente de soporte",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Responder 400",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Agente de soporte": {
+      "main": [
+        [
+          {
+            "node": "Responder 200",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Modelo": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Agente de soporte",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "estado_servicio": {
+      "ai_tool": [
+        [
+          {
+            "node": "Agente de soporte",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "active": false,
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}

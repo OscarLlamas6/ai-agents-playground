@@ -1,0 +1,108 @@
+# https://taskfile.dev · `task` lista las tareas · requiere Docker (con compose) y curl.
+version: "3"
+
+vars:
+  URL: http://localhost:5679
+
+tasks:
+  default:
+    silent: true
+    cmds:
+      - task --list
+
+  up:
+    desc: Levanta n8n, runners, PostgreSQL, pgvector y Valkey; n8n queda en http://localhost:5679
+    cmds:
+      - test -f .env || cp .env.example .env
+      - docker compose up -d --wait
+      - 'echo "n8n listo en {{.URL}}  (la primera vez, crea la cuenta del propietario)"'
+
+  ps:
+    desc: Estado del contenedor
+    cmds:
+      - docker compose ps
+
+  logs:
+    desc: "Registros en vivo (task logs, o de un servicio: task logs -- runners). Ctrl+C para salir"
+    cmds:
+      - docker compose logs --tail 40 -f {{.CLI_ARGS}}
+
+  credentials:
+    desc: Crea en n8n las credenciales S12 (OpenAI, Valkey, pgvector) con los valores de .env; no imprime llaves
+    cmds:
+      - python3 scripts/seed_credentials.py
+
+  import:
+    desc: Importa las soluciones de ./workflows, publica las de webhook y reinicia n8n (antes, task credentials)
+    cmds:
+      - docker compose exec -T n8n n8n import:workflow --separate --input=/import/workflows
+      - docker compose exec -T n8n n8n publish:workflow --id=S12Basico0000001
+      - docker compose exec -T n8n n8n publish:workflow --id=S12Basico0000002
+      - docker compose exec -T n8n n8n publish:workflow --id=S12Basico0000004
+      - docker compose exec -T n8n n8n publish:workflow --id=S12Basico0000005
+      - docker compose restart n8n
+      - docker compose up -d --wait
+
+  rag:load:
+    desc: Carga los runbooks en pgvector (workflow 04; usa embeddings de OpenAI)
+    cmds:
+      - curl -s -i -X POST {{.URL}}/webhook/cargar-runbooks
+      - echo
+
+  rag:show:
+    desc: Muestra los documentos guardados en pgvector
+    cmds:
+      - docker compose exec -T pgvector psql -U pgvector -d vectordb -c "SELECT metadata->>'titulo' AS titulo, left(text, 60) AS texto, vector_dims(embedding) AS dimensiones FROM runbooks;"
+
+  memory:ask:
+    desc: Primer mensaje de una conversación con memoria (workflow 05)
+    cmds:
+      - 'curl -s -i -X POST {{.URL}}/webhook/soporte-memoria -H "content-type: application/json" --data @data/memoria_1.json'
+      - echo
+
+  memory:followup:
+    desc: Segundo mensaje de la MISMA sesión, sin repetir el problema (la memoria lo recuerda)
+    cmds:
+      - 'curl -s -i -X POST {{.URL}}/webhook/soporte-memoria -H "content-type: application/json" --data @data/memoria_2.json'
+      - echo
+
+  memory:show:
+    desc: Muestra las conversaciones guardadas en Valkey (sesión, caducidad y mensajes)
+    cmds:
+      - docker compose exec -T valkey sh < scripts/show_memory.sh
+
+  export:
+    desc: Exporta todos los workflows a ./export (un JSON por workflow; sin secretos)
+    cmds:
+      - rm -rf ./export
+      - docker compose exec -T n8n sh -c 'rm -rf /tmp/export && n8n export:workflow --all --separate --output=/tmp/export'
+      - docker compose cp n8n:/tmp/export ./export
+      - ls export
+
+  send:
+    desc: "Envía una solicitud válida al workflow publicado (task send; con agente: task send -- soporte-ia)"
+    cmds:
+      - 'curl -s -i -X POST {{.URL}}/webhook/{{default "soporte" .CLI_ARGS}} -H "content-type: application/json" --data @data/solicitud_valida.json'
+      - echo
+
+  send:invalid:
+    desc: Envía una solicitud incompleta (debe responder 400)
+    cmds:
+      - 'curl -s -i -X POST {{.URL}}/webhook/{{default "soporte" .CLI_ARGS}} -H "content-type: application/json" --data @data/solicitud_incompleta.json'
+      - echo
+
+  send:test:
+    desc: Como send, pero a la URL de PRUEBA (el editor debe estar escuchando)
+    cmds:
+      - 'curl -s -i -X POST {{.URL}}/webhook-test/{{default "soporte" .CLI_ARGS}} -H "content-type: application/json" --data @data/solicitud_valida.json'
+      - echo
+
+  down:
+    desc: Detiene n8n (los datos quedan en el volumen)
+    cmds:
+      - docker compose down
+
+  reset:
+    desc: Detiene n8n y BORRA el volumen (cuenta, credenciales, workflows, ejecuciones)
+    cmds:
+      - docker compose down -v

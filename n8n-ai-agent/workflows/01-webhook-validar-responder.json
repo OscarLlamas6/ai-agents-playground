@@ -1,0 +1,196 @@
+{
+  "id": "S12Basico0000001",
+  "name": "S12 · 01 Webhook: validar y responder",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Ejercicio 1 · Webhook, validar y responder\nPOST **/webhook/soporte** con `{\"usuario\": \"...\", \"problema\": \"...\"}`.\nSi faltan datos responde **400**.",
+        "width": 520,
+        "height": 150,
+        "color": 4
+      },
+      "id": "4c509e46-c9e4-5ca5-8c79-f7473752b402",
+      "name": "Nota",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        -20
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "soporte",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "bdea816f-73cf-5daf-b403-6e87bf6377cb",
+      "name": "Recibir solicitud",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        200
+      ],
+      "webhookId": "be9a2021-d303-5650-a6af-4d55894e7421"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "76104a79-417f-5367-889d-058e34bd402a",
+              "leftValue": "={{ $json.body.usuario }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            },
+            {
+              "id": "be8403f8-d5ff-53da-a1bd-69c61160f2f2",
+              "leftValue": "={{ $json.body.problema }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "a6113eb3-a7cb-5997-8990-e9dcbef8f80b",
+      "name": "¿Solicitud válida?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        260,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "3636c344-d2bc-5984-85c1-103f53ebdaf2",
+              "name": "estado",
+              "value": "recibida",
+              "type": "string"
+            },
+            {
+              "id": "08ffd83a-9345-5d24-a60e-b9785c13c14d",
+              "name": "mensaje",
+              "value": "=Hola {{ $json.body.usuario }}, registramos: {{ $json.body.problema }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "25e60851-af24-5714-b8ee-1d97990e1519",
+      "name": "Armar respuesta",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        520,
+        120
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "e9d8b72a-bd58-5764-96ac-ceb13f0c84a1",
+      "name": "Responder 200",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        780,
+        120
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ estado: 'rechazada', error: 'Faltan usuario y problema' }) }}",
+        "options": {
+          "responseCode": 400
+        }
+      },
+      "id": "9b7d5e7c-7d32-5e96-8858-9eaedd0b995b",
+      "name": "Responder 400",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        520,
+        380
+      ]
+    }
+  ],
+  "connections": {
+    "Recibir solicitud": {
+      "main": [
+        [
+          {
+            "node": "¿Solicitud válida?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Solicitud válida?": {
+      "main": [
+        [
+          {
+            "node": "Armar respuesta",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Responder 400",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Armar respuesta": {
+      "main": [
+        [
+          {
+            "node": "Responder 200",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "active": false,
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}

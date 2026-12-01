@@ -1,0 +1,232 @@
+{
+  "id": "S12Basico0000004",
+  "name": "S12 · 04 Cargar runbooks en pgvector",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Ejercicio 4a · Cargar la base de conocimiento\nPOST **/webhook/cargar-runbooks**. Borra la tabla, genera *embeddings* y guarda los runbooks en **pgvector**.",
+        "width": 520,
+        "height": 150,
+        "color": 4
+      },
+      "id": "f11d85f7-9d55-5ccc-870a-9d5b1c152638",
+      "name": "Nota",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        -20
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "cargar-runbooks",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "8965a95c-78be-5598-a2b1-29c512cb9b29",
+      "name": "Cargar",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        200
+      ],
+      "webhookId": "353e4ee4-b39f-5b49-a848-47d8518c6068"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "DROP TABLE IF EXISTS runbooks;",
+        "options": {}
+      },
+      "id": "5ef0bd84-dfad-56f4-945a-58d889914a2b",
+      "name": "Vaciar tabla",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        220,
+        200
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "cred-ai-pgvector",
+          "name": "S12 pgvector"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const runbooks = [\n  { titulo: 'VPN sin conexión', texto: 'VPN sin conexión: 1) verificar el estado del servicio vpn; 2) pedir al usuario reiniciar el cliente VPN; 3) si hay 0 túneles activos, escalar a redes: se reinicia el concentrador vpn-gw-01 con aprobación.' },\n  { titulo: 'Correo con retraso', texto: 'Correo con retraso de entrega: revisar la cola de mensajes; si supera 500 mensajes, escalar a mensajería. Avisar a los usuarios que no reenvíen.' },\n  { titulo: 'Contraseña olvidada', texto: 'Contraseña olvidada: el usuario la restablece en el portal de autoservicio; si la cuenta está bloqueada, la mesa de ayuda la desbloquea tras verificar identidad.' },\n  { titulo: 'Wiki lenta', texto: 'Wiki lenta: suele deberse a la indexación nocturna; si persiste en horario laboral, abrir un ticket a plataforma.' },\n];\nreturn runbooks.map((r) => ({ json: r }));"
+      },
+      "id": "1164058e-bd7b-50da-82e6-af0d28ff6a70",
+      "name": "Preparar runbooks",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "insert",
+        "tableName": "runbooks",
+        "options": {}
+      },
+      "id": "33a10b70-eb4c-52f7-91ee-6b3d968f2f2a",
+      "name": "Guardar en pgvector",
+      "type": "@n8n/n8n-nodes-langchain.vectorStorePGVector",
+      "typeVersion": 1.4,
+      "position": [
+        680,
+        200
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "cred-ai-pgvector",
+          "name": "S12 pgvector"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "dataType": "json",
+        "jsonMode": "expressionData",
+        "jsonData": "={{ $json.texto }}",
+        "options": {
+          "metadata": {
+            "metadataValues": [
+              {
+                "name": "titulo",
+                "value": "={{ $json.titulo }}"
+              }
+            ]
+          }
+        }
+      },
+      "id": "7753e2e1-c371-5d6c-bbf6-4abb261120f4",
+      "name": "Documentos",
+      "type": "@n8n/n8n-nodes-langchain.documentDefaultDataLoader",
+      "typeVersion": 1.1,
+      "position": [
+        720,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "model": "text-embedding-3-small",
+        "options": {}
+      },
+      "id": "c06fae7b-d9e6-5ab3-a83f-1a79e4d020da",
+      "name": "Embeddings",
+      "type": "@n8n/n8n-nodes-langchain.embeddingsOpenAi",
+      "typeVersion": 1.2,
+      "position": [
+        560,
+        420
+      ],
+      "credentials": {
+        "openAiApi": {
+          "id": "cred-ai-openai",
+          "name": "S12 OpenAI"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ estado: 'cargado', runbooks: $('Preparar runbooks').all().length }) }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "674f31c8-f5b5-534e-ba45-070bda965a5c",
+      "name": "Responder",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        980,
+        200
+      ]
+    }
+  ],
+  "connections": {
+    "Cargar": {
+      "main": [
+        [
+          {
+            "node": "Vaciar tabla",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Vaciar tabla": {
+      "main": [
+        [
+          {
+            "node": "Preparar runbooks",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Preparar runbooks": {
+      "main": [
+        [
+          {
+            "node": "Guardar en pgvector",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Guardar en pgvector": {
+      "main": [
+        [
+          {
+            "node": "Responder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Documentos": {
+      "ai_document": [
+        [
+          {
+            "node": "Guardar en pgvector",
+            "type": "ai_document",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Embeddings": {
+      "ai_embedding": [
+        [
+          {
+            "node": "Guardar en pgvector",
+            "type": "ai_embedding",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "active": false,
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}

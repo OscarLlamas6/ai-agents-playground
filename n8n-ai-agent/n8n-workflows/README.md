@@ -74,7 +74,7 @@ flowchart TD
 Requisitos: Docker con `docker compose`, y `uv` (o Python 3.12 con `requests`) para los scripts. [Task](https://taskfile.dev) es opcional.
 
 ```bash
-cd ai-agents-playground/n8n-workflows
+cd ai-agents-playground/n8n-ai-agent/n8n-workflows
 cp .env.example .env            # cambia N8N_ENCRYPTION_KEY y N8N_WEBHOOK_TOKEN por valores propios y largos
 docker compose up -d            # o: task up
 uv sync
