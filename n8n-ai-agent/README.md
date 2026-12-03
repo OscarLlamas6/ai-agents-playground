@@ -106,7 +106,7 @@ Workflow nuevo: **Chat Trigger** → **AI Agent** con el mismo modelo y herramie
 
 ## 4. Memoria en Valkey y conocimiento en pgvector (RAG)
 
-Dos workflows. Puedes construirlos o importarlos con `task import` (necesita antes `task credentials`).
+Dos workflows. Puedes construirlos o importarlos con `task import:rag` (necesita antes `task credentials`), que no toca los que hiciste a mano.
 
 ### 4a. Cargar los runbooks (workflow `04`)
 
@@ -144,8 +144,11 @@ Prueba esto: `docker compose restart n8n` y vuelve a hacer `task memory:followup
 
 ```bash
 task export          # deja un JSON por workflow en ./export
-task import          # importa las soluciones de ./workflows, publica las de webhook y reinicia
+task import          # importa TODAS las soluciones de ./workflows, publica las de webhook y reinicia
+task import:rag      # importa y publica solo la 04 y la 05
 ```
+
+Dos workflows publicados no pueden usar la misma ruta de webhook. Si ya publicaste tus versiones de `soporte` o `soporte-ia`, `task import` falla con *There is a conflict with one of the webhooks*: despublica las tuyas antes, o usa `task import:rag`.
 
 Equivale a `docker compose exec n8n n8n export:workflow --all --separate --output=/tmp/export` y `docker compose exec n8n n8n import:workflow --separate --input=/import/workflows`.
 
@@ -170,7 +173,8 @@ docker compose down -v    # o: task reset  (borra todo)
 
 | Síntoma | Causa y solución |
 | --- | --- |
-| `404` al llamar a `/webhook/...` | El workflow no está **publicado**, o la ruta no es esa. Tras importar por CLI hay que reiniciar (`task import` ya lo hace) |
+| `404` al llamar a `/webhook/...` | El workflow no está **publicado**, o la ruta no es esa. Tras importar por CLI hay que publicar y reiniciar (las tareas de importación ya lo hacen) |
+| *There is a conflict with one of the webhooks* | Otro workflow publicado usa esa ruta: despublícalo y repite, o usa `task import:rag` |
 | `404` en `/webhook-test/...` | El editor no está escuchando: pulsa **Listen for test event** justo antes |
 | La petición se queda colgada y hay un nodo Code | El contenedor `runners` no está en marcha: `docker compose ps`, `task logs -- runners` |
 | «Credential ... does not exist» o nodo sin credencial | Ejecuta `task credentials` |
@@ -186,4 +190,4 @@ HTTPS con un proxy inverso, autenticación en los webhooks (estos no tienen), co
 
 ## Qué está comprobado
 
-Con n8n 2.47.7 y un **modelo falso** (sin OpenAI): el stack completo arranca; los runners se registran y, sin ellos, el nodo Code no termina; `task credentials` e `import`; los workflows 1, 2, 4 y 5 de punta a punta; la carga no duplica; la memoria queda en Valkey con caducidad y sobrevive a reiniciar n8n; la búsqueda en pgvector responde. **Sin comprobar:** los workflows con OpenAI real (incluida la calidad de la búsqueda), el workflow 3 (chat) en el editor y los pasos manuales en la interfaz (los nombres de botones pueden variar).
+Con n8n 2.47.7 y un **modelo falso** (sin OpenAI): el stack completo arranca; los runners se registran y, sin ellos, el nodo Code no termina; `task credentials`, `import` e `import:rag`; los workflows 1, 2, 4 y 5 de punta a punta; la carga no duplica; la memoria queda en Valkey con caducidad y sobrevive a reiniciar n8n; la búsqueda en pgvector responde. **Sin comprobar:** los workflows con OpenAI real (incluida la calidad de la búsqueda), el workflow 3 (chat) en el editor y los pasos manuales en la interfaz (los nombres de botones pueden variar).
