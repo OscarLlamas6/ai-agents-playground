@@ -57,9 +57,8 @@
           "value": "gpt-6-luna",
           "mode": "id"
         },
-        "responsesApiEnabled": false,
+        "responsesApiEnabled": true,
         "options": {
-          "temperature": 0.2,
           "maxRetries": 2,
           "timeout": 60000
         }

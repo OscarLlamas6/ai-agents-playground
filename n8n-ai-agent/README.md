@@ -50,81 +50,260 @@ task credentials              # o: python3 scripts/seed_credentials.py
 
 Crea en n8n tres credenciales leyendo tu `.env`, sin imprimir llaves: **S12 OpenAI**, **S12 Valkey** y **S12 pgvector**.
 
+## Antes de construir: cómo se usa el editor
+
+- **Comandos:** ejecútalos dentro de `ai-agents-playground/n8n-ai-agent`.
+- **Si ya importaste las soluciones** (`task import`), sus rutas están ocupadas y no podrás publicar las tuyas. Despublica en el editor las que empiezan por «S12», o empieza en blanco: `task reset` (borra todo), `task up`, crea la cuenta y `task credentials`.
+- **Añadir un nodo:** pulsa el **+** a la derecha del nodo anterior y escribe el tipo en el buscador (la columna *Tipo de nodo* de cada paso).
+- **Configurar un nodo:** doble clic. Para volver al lienzo, cierra el panel.
+- **Renombrar:** clic en el nombre, arriba del panel. Escribe los nombres **exactamente** como aquí: las expresiones y el agente los usan.
+- **Expresiones:** todo valor con `{{ }}` se escribe con el campo en modo **Expression** (selector *Fixed / Expression* del campo). En *Fixed* se envía como texto literal.
+- **Sub-nodos** (modelo, memoria, herramientas): se añaden con los **+** que cuelgan **debajo** del nodo principal.
+- Los nombres de botones y campos están en inglés, como en el editor.
+
 ## 1. Un workflow sencillo: webhook → validar → responder
 
-Los nombres de los botones están en inglés, como en el editor; pueden variar un poco entre versiones.
+```
+Recibir solicitud ──► ¿Solicitud válida? ──true──► Armar respuesta ──► Responder 200
+    (Webhook)               (If)         └─false─► Responder 400
+```
+
+### 1.1 Crear el workflow y el disparador
 
 1. **Create workflow** y ponle nombre: «Soporte básico».
-2. **Add first step → On webhook call**. Configura: *HTTP Method* `POST`, *Path* `soporte`, *Respond* **Using 'Respond to Webhook' node**. Renombra el nodo a **Recibir solicitud**.
-3. Pulsa **Listen for test event** y, en una terminal:
+2. **Add first step** → **On webhook call**. Renombra el nodo a **Recibir solicitud**.
+
+| Campo | Valor |
+| --- | --- |
+| *HTTP Method* | `POST` |
+| *Path* | `soporte` |
+| *Authentication* | `None` |
+| *Respond* | **Immediately** (el valor inicial; lo cambiarás en el paso 6) |
+
+3. Pulsa **Listen for test event** y, en la terminal:
    ```bash
    task send:test          # o: curl -X POST http://localhost:5679/webhook-test/soporte -H "content-type: application/json" --data @data/solicitud_valida.json
    ```
-   El nodo muestra lo que llegó. **Observa los datos:** el cuerpo está en `body` (`body.usuario`, `body.problema`).
-4. Añade un nodo **IF** (**¿Solicitud válida?**) con dos condiciones unidas con **AND**, de tipo *String → is not empty*: `{{ $json.body.usuario }}` y `{{ $json.body.problema }}`. En las opciones del nodo, usa validación de tipos **flexible** (*Less strict*), para que un campo ausente cuente como vacío en vez de dar error.
-5. Salida **true**: nodo **Edit Fields (Set)** (**Armar respuesta**) con `estado` = `recibida` y `mensaje` = `Hola {{ $json.body.usuario }}, registramos: {{ $json.body.problema }}`.
-6. Después: **Respond to Webhook** (**Responder 200**): *Respond With* **JSON**, *Response Body* `{{ JSON.stringify($json) }}`, *Response Code* `200`.
-7. Salida **false**: otro **Respond to Webhook** (**Responder 400**): JSON `{{ JSON.stringify({ estado: 'rechazada', error: 'Faltan usuario y problema' }) }}`, código `400`.
-8. Vuelve a probar con **Listen for test event** + `task send:test`. Luego **Publish** (publicar) el workflow.
-9. Con el workflow publicado se usa la URL de **producción** (sin `-test`):
+   El panel de salida muestra lo que llegó. **Observa los datos:** lo que enviaste está dentro de `body` (`body.usuario`, `body.problema`). Cada *Listen* atiende **una** petición. La terminal recibe un `200` genérico: n8n responde de inmediato, sin validar nada. Eso lo vamos a controlar nosotros.
+
+### 1.2 Validar la solicitud
+
+4. Después del webhook añade un nodo. Tipo de nodo: **If**. Nombre: **¿Solicitud válida?**
+
+| Campo | Valor |
+| --- | --- |
+| *Conditions*, primera: valor izquierdo | `{{ $json.body.usuario }}` (Expression) |
+| Operador | *String* → **is not empty** |
+| **Add condition**, segunda: valor izquierdo | `{{ $json.body.problema }}` (Expression) |
+| Operador | *String* → **is not empty** |
+| Unión entre condiciones | **AND** |
+| *Convert types where required* | activado (así un campo ausente cuenta como vacío y no da error) |
+
+El nodo tiene **dos salidas**: **true** (arriba) y **false** (abajo).
+
+### 1.3 Camino correcto (salida true)
+
+5. En el **+** de la salida **true**. Tipo de nodo: **Edit Fields (Set)**. Nombre: **Armar respuesta**. *Mode*: **Manual Mapping**. En *Fields to Set* añade dos campos:
+
+| Nombre | Tipo | Valor |
+| --- | --- | --- |
+| `estado` | String | `recibida` |
+| `mensaje` | String | `Hola {{ $json.body.usuario }}, registramos: {{ $json.body.problema }}` (Expression) |
+
+6. Vuelve a **Recibir solicitud** y cambia *Respond* a **Using 'Respond to Webhook' Node**. (No se puso antes porque n8n rechaza la petición con *No Respond to Webhook node found* si ese nodo aún no existe.) Después, a continuación de *Armar respuesta*, añade el tipo de nodo **Respond to Webhook**. Nombre: **Responder 200**.
+
+| Campo | Valor |
+| --- | --- |
+| *Respond With* | **JSON** |
+| *Response Body* | `{{ JSON.stringify($json) }}` (Expression) |
+| *Options* → **Add option** → *Response Code* | `200` |
+
+### 1.4 Camino de error (salida false)
+
+7. En el **+** de la salida **false**, otro **Respond to Webhook**. Nombre: **Responder 400**.
+
+| Campo | Valor |
+| --- | --- |
+| *Respond With* | **JSON** |
+| *Response Body* | `{{ JSON.stringify({ estado: 'rechazada', error: 'Faltan usuario y problema' }) }}` (Expression) |
+| *Options* → *Response Code* | `400` |
+
+### 1.5 Probar y publicar
+
+8. En el lienzo, pulsa de nuevo para escuchar el evento de prueba y repite `task send:test`. Los nodos recorridos se marcan en verde y la terminal muestra el `200`.
+9. **Publish**. Publicado, se usa la URL de **producción** (sin `-test`):
    ```bash
-   task send              # 200 {"estado":"recibida","mensaje":"Hola Ana, ..."}
+   task send              # 200 {"estado":"recibida","mensaje":"Hola Ana, registramos: ..."}
    task send:invalid      # 400 {"estado":"rechazada", ...}
    ```
 10. Abre la pestaña **Executions**: cada corrida guarda qué entró y qué salió en cada nodo.
+
+Si cambias algo después, **vuelve a publicar**: producción usa la última versión publicada.
 
 **Ideas que se aprenden aquí:** disparador, items y expresiones, ramas, URL de prueba frente a producción, y ejecuciones.
 
 ## 2. El mismo flujo, con un agente de IA
 
-1. **Duplica** el workflow (menú `⋯` → *Duplicate*), ponle «Soporte con agente» y cambia el *Path* del webhook a `soporte-ia`.
-2. En la rama **true**, sustituye *Armar respuesta* por un nodo **AI Agent** (**Agente de soporte**): *Source for Prompt* **Define below**, texto `{{ $json.body.usuario }} reporta: {{ $json.body.problema }}`. En *Options → System Message*:
-   > Eres el asistente de la mesa de ayuda de TI de una empresa ficticia. Responde en español, breve y claro. Usa la herramienta estado_servicio para saber cómo está un servicio; no inventes estados. No ejecutas cambios: solo informas y recomiendas.
-3. Conecta al agente un **OpenAI Chat Model** (**Modelo**): elige la credencial **S12 OpenAI** y un modelo disponible en tu cuenta.
-4. Conecta como herramienta un **Code Tool** (**estado_servicio**), con *Description* `Consulta el estado actual de un servicio de TI. Entrada: nombre del servicio en minúsculas (vpn, correo, erp, wiki).` y este código:
-   ```javascript
-   const ESTADOS = {
-     vpn: 'degradado: 0 túneles activos desde las 08:15',
-     correo: 'operativo, con retraso de entrega de 5 minutos',
-     erp: 'operativo',
-     wiki: 'operativo, respuesta lenta',
-   };
-   const s = String(query).toLowerCase().trim();
-   const clave = Object.keys(ESTADOS).find((k) => s.includes(k));
-   return clave ? `${clave}: ${ESTADOS[clave]}` : `Servicio desconocido: ${s}. Conocidos: ${Object.keys(ESTADOS).join(', ')}`;
+```
+Recibir solicitud ─► ¿Solicitud válida? ─true─► Agente de soporte ─► Responder 200
+                                        └false─► Responder 400        ▲ debajo: Modelo, estado_servicio
+```
+
+1. **Duplica** el workflow (menú `⋯` → **Duplicate**) y ponle «Soporte con agente».
+2. En **Recibir solicitud** cambia *Path* a `soporte-ia`.
+3. Borra **Armar respuesta**. En la salida **true** del If añade el nodo **AI Agent**, nómbralo **Agente de soporte** y conecta su salida a **Responder 200**.
+
+| Campo | Valor |
+| --- | --- |
+| *Source for Prompt (User Message)* | **Define below** |
+| *Prompt (User Message)* | `{{ $json.body.usuario }} reporta: {{ $json.body.problema }}` (Expression) |
+| *Options* → **Add Option** → *System Message* | el texto de abajo |
+| *Options* → **Add Option** → *Max Iterations* | `5` |
+
+```
+Eres el asistente de la mesa de ayuda de TI de una empresa ficticia. Responde en español, breve y claro. Usa la herramienta estado_servicio para saber cómo está un servicio; no inventes estados. Si no puedes resolverlo, di qué información falta. No ejecutas cambios: solo informas y recomiendas.
+```
+
+4. **El modelo.** Pulsa el **+** de **Chat Model**, bajo el agente. Tipo de nodo: **OpenAI Chat Model**. Nombre: **Modelo**.
+
+| Campo | Valor |
+| --- | --- |
+| *Credential to connect with* | **S12 OpenAI** |
+| *Model* | `gpt-6-luna` (elígelo de la lista o escríbelo por ID; si tu cuenta no lo tiene, usa otro disponible) |
+| *Use Responses API* | **activado** (con `gpt-6-luna`, las herramientas solo funcionan así) |
+| *Options* | ninguna; no añadas *Sampling Temperature* |
+
+5. **La herramienta.** Pulsa el **+** de **Tool**. Tipo de nodo: **Code Tool**. Nombre: **estado_servicio**. **El nombre del nodo es el nombre de la herramienta** que ve el modelo.
+
+| Campo | Valor |
+| --- | --- |
+| *Description* | `Consulta el estado actual de un servicio de TI. Entrada: nombre del servicio en minúsculas (vpn, correo, erp, wiki).` |
+| *Language* | **JavaScript** |
+| *JavaScript* | el código de abajo (borra el de ejemplo) |
+
+```javascript
+const ESTADOS = {
+  vpn: 'degradado: 0 túneles activos desde las 08:15',
+  correo: 'operativo, con retraso de entrega de 5 minutos',
+  erp: 'operativo',
+  wiki: 'operativo, respuesta lenta',
+};
+const s = String(query).toLowerCase().trim();
+const clave = Object.keys(ESTADOS).find((k) => s.includes(k));
+return clave ? `${clave}: ${ESTADOS[clave]}` : `Servicio desconocido: ${s}. Conocidos: ${Object.keys(ESTADOS).join(', ')}`;
+```
+
+`query` es el texto que el modelo envía a la herramienta. El código se ejecuta en el contenedor `runners`.
+
+6. En **Responder 200** cambia *Response Body* por (Expression):
    ```
-   **El nombre del nodo es el nombre de la herramienta** que ve el modelo. Este código se ejecuta en el contenedor `runners`.
-5. En **Responder 200** usa `{{ JSON.stringify({ estado: 'respondida', respuesta: $json.output }) }}`. Publica y prueba:
+   {{ JSON.stringify({ estado: 'respondida', respuesta: $json.output }) }}
+   ```
+7. **Publish** y prueba:
    ```bash
-   task send -- soporte-ia
+   task send -- soporte-ia      # 200 {"estado":"respondida","respuesta":"..."}
    ```
-6. Abre la ejecución y mira las llamadas: el modelo **pide** `estado_servicio`, n8n la **ejecuta**, y el resultado vuelve al modelo.
+8. Abre la ejecución y mira las llamadas: el modelo **pide** `estado_servicio`, n8n la **ejecuta**, y el resultado vuelve al modelo.
 
 ## 3. Chat con memoria simple (extra)
 
-Workflow nuevo: **Chat Trigger** → **AI Agent** con el mismo modelo y herramienta, más una **Simple Memory** (ventana de 8). Abre **Chat** en el editor y pregunta «¿Cómo está la VPN?» y luego «¿Y desde cuándo?». La memoria recuerda de qué hablabas, pero vive **en el proceso**: se pierde al reiniciar y no sirve con varias instancias. El ejercicio 4 lo resuelve.
+1. **Create workflow**: «Chat con memoria». **Add first step** → **On chat message** (nodo *Chat Trigger*).
+2. Añade un **AI Agent**. Deja *Source for Prompt* en **Connected Chat Trigger Node** y pon el mismo *System Message* del ejercicio 2.
+3. Bajo el agente conecta el mismo **OpenAI Chat Model** y el mismo **Code Tool** `estado_servicio`.
+4. En el **+** de **Memory** añade **Simple Memory**: *Session ID* = **Connected Chat Trigger Node**, *Context Window Length* = `8`.
+5. Abre **Chat** en el editor y pregunta «¿Cómo está la VPN?» y luego «¿Y desde cuándo?».
+
+La memoria recuerda de qué hablabas, pero vive **en el proceso**: se pierde al reiniciar y no sirve con varias instancias. El ejercicio 4 lo resuelve.
 
 ## 4. Memoria en Valkey y conocimiento en pgvector (RAG)
 
-Dos workflows. Puedes construirlos o importarlos con `task import:rag` (necesita antes `task credentials`), que no toca los que hiciste a mano.
+Dos workflows. Puedes **importarlos** con `task import:rag` (necesita antes `task credentials`; no toca los que hiciste a mano) o **construirlos** con los pasos de abajo. Elige una de las dos cosas: ambas usan las mismas rutas.
 
 ### 4a. Cargar los runbooks (workflow `04`)
 
-`Webhook /cargar-runbooks` → **Postgres** (vacía la tabla) → **Code** (4 runbooks ficticios) → **Postgres PGVector Store** en modo *Insert Documents*, con dos sub-nodos: **Default Data Loader** (el texto, con el título como metadato) y **Embeddings OpenAI** (`text-embedding-3-small`) → **Respond to Webhook**.
+```
+Cargar ─► Vaciar tabla ─► Preparar runbooks ─► Guardar en pgvector ─► Responder
+(Webhook)  (Postgres)          (Code)           ▲ debajo: Documentos, Embeddings
+```
+
+| Nombre | Tipo de nodo | Configuración |
+| --- | --- | --- |
+| **Cargar** | Webhook | *HTTP Method* `POST` · *Path* `cargar-runbooks` · *Respond* **Using 'Respond to Webhook' Node** |
+| **Vaciar tabla** | Postgres | Credencial **S12 pgvector** · *Operation* **Execute Query** · *Query* `DROP TABLE IF EXISTS runbooks;` |
+| **Preparar runbooks** | Code | *Mode* **Run Once for All Items** · *Language* **JavaScript** · código de abajo |
+| **Guardar en pgvector** | Postgres PGVector Store | Credencial **S12 pgvector** · *Operation Mode* **Insert Documents** · *Table Name* `runbooks` |
+| **Documentos** | Default Data Loader (sub-nodo **Document**) | *Type of Data* **JSON** · *Mode* **Load Specific Data** · *Data* `{{ $json.texto }}` · *Options* → *Metadata*: nombre `titulo`, valor `{{ $json.titulo }}` |
+| **Embeddings** | Embeddings OpenAI (sub-nodo **Embedding**) | Credencial **S12 OpenAI** · *Model* `text-embedding-3-small` |
+| **Responder** | Respond to Webhook | *Respond With* **JSON** · *Response Body* (abajo) · *Response Code* `200` |
+
+Código de **Preparar runbooks**:
+
+```javascript
+const runbooks = [
+  { titulo: 'VPN sin conexión', texto: 'VPN sin conexión: 1) verificar el estado del servicio vpn; 2) pedir al usuario reiniciar el cliente VPN; 3) si hay 0 túneles activos, escalar a redes: se reinicia el concentrador vpn-gw-01 con aprobación.' },
+  { titulo: 'Correo con retraso', texto: 'Correo con retraso de entrega: revisar la cola de mensajes; si supera 500 mensajes, escalar a mensajería. Avisar a los usuarios que no reenvíen.' },
+  { titulo: 'Contraseña olvidada', texto: 'Contraseña olvidada: el usuario la restablece en el portal de autoservicio; si la cuenta está bloqueada, la mesa de ayuda la desbloquea tras verificar identidad.' },
+  { titulo: 'Wiki lenta', texto: 'Wiki lenta: suele deberse a la indexación nocturna; si persiste en horario laboral, abrir un ticket a plataforma.' },
+];
+return runbooks.map((r) => ({ json: r }));
+```
+
+*Response Body* de **Responder** (Expression):
+
+```
+{{ JSON.stringify({ estado: 'cargado', runbooks: $('Preparar runbooks').all().length }) }}
+```
+
+**Publish** y ejecuta:
 
 ```bash
 task rag:load      # 200 {"estado":"cargado","runbooks":4}
 task rag:show      # las 4 filas: título, texto y 1536 dimensiones
 ```
 
-Cargar dos veces **no duplica**, porque primero se vacía la tabla.
+Cargar dos veces **no duplica**, porque primero se borra la tabla.
 
 ### 4b. Agente con memoria y búsqueda (workflow `05`)
 
-El flujo del ejercicio 2, en la ruta `soporte-memoria`, con dos piezas más conectadas al agente:
+Duplica «Soporte con agente», ponle «Soporte con memoria y RAG» y haz estos cambios:
 
-- **Redis Chat Memory** (funciona con Valkey): credencial **S12 Valkey**, *Session ID* = *Define below*, clave `{{ $json.body.session_id }}`, caducidad `86400` s, ventana de 8.
-- **Postgres PGVector Store** en modo *Retrieve Documents (As Tool)*, llamado **buscar_runbook**, con los mismos **Embeddings** y la misma tabla `runbooks`.
+1. **Recibir solicitud:** *Path* `soporte-memoria`.
+2. **¿Solicitud válida?:** añade una tercera condición, `{{ $json.body.session_id }}` *is not empty*.
+3. **Agente de soporte:** *Prompt* `{{ $json.body.usuario }} dice: {{ $json.body.problema }}`, *Max Iterations* `6`, y añade al final del *System Message*:
+   ```
+   Antes de recomendar pasos, busca en los runbooks con la herramienta buscar_runbook y basa tu recomendación en ellos; si no hay un runbook aplicable, dilo.
+   ```
+4. **Memoria** (+ de **Memory**). Tipo de nodo: **Redis Chat Memory** (funciona con Valkey). Nombre: **Memoria en Valkey**.
+
+| Campo | Valor |
+| --- | --- |
+| *Credential to connect with* | **S12 Valkey** |
+| *Session ID* | **Define below** |
+| *Key* | `{{ $json.body.session_id }}` (Expression) |
+| *Session Time To Live* | `86400` (segundos: un día) |
+| *Context Window Length* | `8` |
+
+5. **Búsqueda** (otro **+** de **Tool**). Tipo de nodo: **Postgres PGVector Store**. Nombre: **buscar_runbook**.
+
+| Campo | Valor |
+| --- | --- |
+| *Credential to connect with* | **S12 pgvector** |
+| *Operation Mode* | **Retrieve Documents (As Tool for AI Agent)** |
+| *Description* | `Busca en los runbooks de operaciones los pasos para resolver un problema de TI.` |
+| *Table Name* | `runbooks` |
+| *Limit* | `2` |
+
+6. Bajo **buscar_runbook**, en el **+** de **Embedding**, añade **Embeddings OpenAI** (**Embeddings**) con el **mismo modelo** que en la carga: `text-embedding-3-small`.
+7. **Responder 200**, *Response Body* (Expression):
+   ```
+   {{ JSON.stringify({ estado: 'respondida', session_id: $('Recibir solicitud').first().json.body.session_id, respuesta: $json.output }) }}
+   ```
+8. **Responder 400**, *Response Body* (Expression):
+   ```
+   {{ JSON.stringify({ estado: 'rechazada', error: 'Faltan session_id, usuario o problema' }) }}
+   ```
+
+**Publish** y prueba (con los runbooks ya cargados):
 
 ```bash
 task memory:ask        # "La VPN no conecta desde esta mañana"  (session_id ana-001)
@@ -180,7 +359,10 @@ docker compose down -v    # o: task reset  (borra todo)
 | «Credential ... does not exist» o nodo sin credencial | Ejecuta `task credentials` |
 | El agente o la carga fallan al llamar a OpenAI | Falta `OPENAI_API_KEY` en `.env` (repite `task credentials`) o el modelo no existe en tu cuenta |
 | `relation "runbooks" does not exist` | No se han cargado los runbooks: `task rag:load` |
-| El IF da error de tipos | Usa validación flexible (*Less strict*) en el nodo |
+| `500 Error in workflow` y en la ejecución *Function tools with reasoning_effort are not supported* | En el nodo **Modelo**, activa **Use Responses API** y vuelve a publicar |
+| `500 Error in workflow` | Abre **Executions**, entra a la corrida en rojo y mira el nodo que falló: ahí está el error real |
+| *No Respond to Webhook node found* | El webhook está en **Using 'Respond to Webhook' Node** y no hay ningún nodo de respuesta conectado |
+| El IF da error de tipos | Activa *Convert types where required* en el nodo |
 | Cambiaste una contraseña en `.env` y ya no conecta | Quedó grabada en el volumen: `task reset` y vuelve a empezar |
 | El puerto 5679 está ocupado | Cambia el puerto en `docker-compose.yml` y en `N8N_WEBHOOK_URL` |
 
@@ -190,4 +372,4 @@ HTTPS con un proxy inverso, autenticación en los webhooks (estos no tienen), co
 
 ## Qué está comprobado
 
-Con n8n 2.47.7 y un **modelo falso** (sin OpenAI): el stack completo arranca; los runners se registran y, sin ellos, el nodo Code no termina; `task credentials`, `import` e `import:rag`; los workflows 1, 2, 4 y 5 de punta a punta; la carga no duplica; la memoria queda en Valkey con caducidad y sobrevive a reiniciar n8n; la búsqueda en pgvector responde. **Sin comprobar:** los workflows con OpenAI real (incluida la calidad de la búsqueda), el workflow 3 (chat) en el editor y los pasos manuales en la interfaz (los nombres de botones pueden variar).
+Con n8n 2.47.7 y un **modelo falso** (sin OpenAI): el stack completo arranca; los runners se registran y, sin ellos, el nodo Code no termina; `task credentials`, `import` e `import:rag`; los workflows 1, 2, 4 y 5 de punta a punta; la carga no duplica; la memoria queda en Valkey con caducidad y sobrevive a reiniciar n8n; la búsqueda en pgvector responde. Esa prueba usó la API de *Chat Completions*; los modelos de los workflows 2, 3 y 5 usan ahora la **Responses API**. El ejercicio 2, construido a mano, **sí está comprobado con OpenAI real** (`gpt-6-luna`, Responses API, con la herramienta en el runner). **Sin comprobar:** los demás workflows con OpenAI real (incluida la calidad de la búsqueda), el workflow 3 (chat) en el editor y los pasos manuales en la interfaz (los nombres de botones pueden variar).
