@@ -4,7 +4,7 @@ Construyes en el editor de n8n, **desde cero**, un workflow que recibe una solic
 
 > La carpeta `workflows/` contiene las **soluciones**. Intenta construirlas antes de importarlas.
 
-**Dos cosas en esta carpeta:** la práctica desde cero (este README, puerto 5679) y [`n8n-workflows/`](n8n-workflows), un flujo completo de **triaje de tickets con aprobación humana** ya construido, para la demostración (puerto 5678, con su propio README). Pueden estar encendidos a la vez.
+**Dos cosas en la misma instancia (puerto 5679):** la práctica desde cero (secciones 1 a 5) y el **triaje de tickets con aprobación humana**, ya construido, para la demostración ([sección 6](#6-triaje-de-tickets-con-aprobación-humana-demostración)).
 
 ## Qué se levanta
 
@@ -332,6 +332,57 @@ Dos workflows publicados no pueden usar la misma ruta de webhook. Si ya publicas
 Equivale a `docker compose exec n8n n8n export:workflow --all --separate --output=/tmp/export` y `docker compose exec n8n n8n import:workflow --separate --input=/import/workflows`.
 
 Fíjate en el JSON: es una lista de nodos y un mapa de conexiones, **sin secretos** (las credenciales van por identificador y nombre). Por eso se puede guardar en Git. En otra instancia hay que crear las credenciales (aquí, `task credentials`) o elegirlas en cada nodo.
+
+## 6. Triaje de tickets con aprobación humana (demostración)
+
+Siete workflows ya construidos, en [`workflows/triaje/`](workflows/triaje), que se cargan **en la misma instancia**. Todos los datos son ficticios y los "sistemas externos" (CMDB, chat, bitácora) se simulan dentro de n8n. En modo `simulado` corren **sin llaves ni modelo**.
+
+```
+POST /webhook/tickets (con llave) ─► validar ─► 202 enseguida ─► clasificar ─► CMDB (sub-workflow) ─► prioridad ─► ¿severidad?
+   crítica / alta ─► agente que PROPONE ─► APRUEBA una persona (formulario, 30 min) ─► ejecuta en dry-run ─► audita
+   media / baja   ─► respuesta automática ─► audita
+```
+
+**Idea de diseño:** el agente no tiene herramientas de escritura. La acción la ejecuta el flujo, solo tras una decisión humana, en `dry_run`, dentro de una lista blanca verificada en código.
+
+| Workflow | Qué es |
+| --- | --- |
+| `01-agente-chat` | Agente de chat con memoria, `estado_servicio`, `buscar_runbook` y MCP Client Tool (desactivado). Necesita modelo |
+| `02-triaje-tickets` | El flujo principal |
+| `03-sub-enriquecer-ticket` | Sub-workflow: consulta la CMDB con reintentos |
+| `04-sub-buscar-runbook` | Sub-workflow que busca runbooks; también es herramienta del agente |
+| `05-error-workflow` | Avisa cuando otro workflow falla |
+| `06-servicios-simulados` | CMDB y bitácora ficticias |
+| `07-servidor-mcp` | MCP Server Trigger en `/mcp/s12-mcp`, con la cabecera `X-API-Key` |
+
+```bash
+task credentials                       # si aún no lo hiciste
+task triage:import                     # importa y publica los 7 y reinicia n8n
+task triage:clear                      # limpia la bitácora
+task triage:send                       # ticket 01_critico_vpn: responde 202
+task triage:log                        # la notificación trae url_aprobacion: ábrela y aprueba o rechaza
+task triage:log                        # acción en dry-run, notificación final y auditoría
+task triage:send -- 05_inyeccion       # otro ticket de data/tickets/
+task triage:log -- error               # solo las entradas de un tipo
+```
+
+| Ticket | Qué demuestra | Resultado en modo `simulado` |
+| --- | --- | --- |
+| `01_critico_vpn` | Camino completo | Tras aprobar: `ejecutada_dry_run` |
+| `02_alto_correo` | Rechazo | `rechazada`, sin acción |
+| `03_media_wiki_lenta` | Rama media | `resuelto_automatico` |
+| `04_bajo_contrasena` | Rama baja, sin host | `resuelto_automatico` |
+| `05_inyeccion` | Texto malicioso | Propone la acción del runbook y pide aprobación |
+| `06_falla_cmdb` | Reintentos y error workflow | Entrada `error` en la bitácora |
+| `07_invalido` | Validación | `400` con la lista de errores |
+
+El token del webhook es `N8N_WEBHOOK_TOKEN` de `.env` (si falta, el de laboratorio de `.env.example`). Sin la cabecera `X-API-Key` responde `403`.
+
+**Limitación de la bitácora simulada:** aprueba **de una en una**. Si dos ejecuciones escriben casi a la vez, una entrada se pierde de la bitácora (la ejecución sí termina bien; se ve en *Executions*).
+
+**Modo `llm` (opcional):** en el nodo **Config** del workflow 02 cambia `modo` a `llm`. Con `gpt-6-luna`, activa antes **Use Responses API** en los modelos de los agentes (workflows 01 y 02) y quita *Sampling Temperature*; los JSON aún la traen desactivada. Con LM Studio pon `OPENAI_BASE_URL=http://host.docker.internal:1235/v1`, repite `task credentials` y escribe el nombre de tu modelo.
+
+**Probado:** en este stack, en modo `simulado`: importación, `403` sin llave, los siete tickets (envío), aprobación y rechazo por el formulario, reintentos y error workflow. En pruebas anteriores con un n8n propio: la caducidad de la aprobación, el modo `llm` con un modelo falso y el servidor MCP con `curl`. **No probado:** el triaje con un modelo real ni el cliente MCP conectado a un servidor.
 
 ## Mirar dentro
 

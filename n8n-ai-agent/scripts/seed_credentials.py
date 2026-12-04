@@ -1,4 +1,4 @@
-"""Crea en n8n las credenciales de la práctica (OpenAI, Valkey y pgvector) con la CLI, leyendo `.env`.
+"""Crea en n8n las credenciales de la práctica (OpenAI, Valkey y pgvector) y del triaje (token del webhook y Anthropic) con la CLI, leyendo `.env`.
 
 Las llaves nunca se escriben en un archivo del repositorio ni se imprimen: el JSON viaja por stdin al contenedor.
 Los IDs son fijos para que los workflows importados encuentren sus credenciales.
@@ -34,11 +34,15 @@ def build(env: dict[str, str]) -> list[dict]:
         {"id": "cred-ai-pgvector", "name": "S12 pgvector", "type": "postgres",
          "data": {"host": "pgvector", "port": 5432, "database": "vectordb", "user": "pgvector",
                   "password": env.get("PGVECTOR_PASSWORD") or "pgvector-solo-laboratorio", "ssl": "disable"}},
+        {"id": "cred-s12-webhook", "name": "S12 Token webhook", "type": "httpHeaderAuth",
+         "data": {"name": "X-API-Key", "value": env.get("N8N_WEBHOOK_TOKEN") or "token-tickets-solo-laboratorio"}},
+        {"id": "cred-s12-anthropic", "name": "S12 Anthropic", "type": "anthropicApi",
+         "data": {"apiKey": env.get("ANTHROPIC_API_KEY") or "sin-llave-configurada"}},
     ]
 
 
 def main() -> int:
-    env = {**read_env(ROOT / ".env"), **{k: v for k, v in os.environ.items() if k in ("OPENAI_API_KEY", "OPENAI_BASE_URL")}}
+    env = {**read_env(ROOT / ".env"), **{k: v for k, v in os.environ.items() if k in ("OPENAI_API_KEY", "OPENAI_BASE_URL", "N8N_WEBHOOK_TOKEN", "ANTHROPIC_API_KEY")}}
     if not env.get("OPENAI_API_KEY"):
         print("Aviso: OPENAI_API_KEY está vacío en .env; los workflows con modelo no podrán llamarlo.", file=sys.stderr)
     command = ["docker", "compose", "exec", "-T", "n8n", "sh", "-c",

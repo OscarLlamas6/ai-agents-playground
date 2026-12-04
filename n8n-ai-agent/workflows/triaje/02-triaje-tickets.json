@@ -299,8 +299,8 @@
       ],
       "credentials": {
         "openAiApi": {
-          "id": "cred-s12-openai",
-          "name": "S12 OpenAI (o LM Studio)"
+          "id": "cred-ai-openai",
+          "name": "S12 OpenAI"
         }
       }
     },
@@ -517,8 +517,8 @@
       ],
       "credentials": {
         "openAiApi": {
-          "id": "cred-s12-openai",
-          "name": "S12 OpenAI (o LM Studio)"
+          "id": "cred-ai-openai",
+          "name": "S12 OpenAI"
         }
       }
     },

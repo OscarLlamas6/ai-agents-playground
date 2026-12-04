@@ -2,7 +2,7 @@
 version: "3"
 
 vars:
-  URL: http://localhost:5679
+  URL: '{{.URL | default "http://localhost:5679"}}'
 
 tasks:
   default:
@@ -28,7 +28,7 @@ tasks:
       - docker compose logs --tail 40 -f {{.CLI_ARGS}}
 
   credentials:
-    desc: Crea en n8n las credenciales S12 (OpenAI, Valkey, pgvector) con los valores de .env; no imprime llaves
+    desc: Crea en n8n las credenciales S12 (práctica y triaje) con los valores de .env; no imprime llaves
     cmds:
       - python3 scripts/seed_credentials.py
 
@@ -116,6 +116,37 @@ tasks:
     desc: Como send, pero a la URL de PRUEBA (el editor debe estar escuchando)
     cmds:
       - 'curl -s -i -X POST {{.URL}}/webhook-test/{{default "soporte" .CLI_ARGS}} -H "content-type: application/json" --data @data/solicitud_valida.json'
+      - echo
+
+  triage:import:
+    desc: Importa y publica los 7 workflows del triaje (antes, task credentials) y reinicia n8n
+    cmds:
+      - docker compose up -d --wait
+      - docker compose exec -T n8n n8n import:workflow --separate --input=/import/workflows/triaje
+      # primero los sub-workflows y el error workflow: n8n exige que lo referenciado esté publicado
+      - for: [S12SubEnriquecer01, S12SubRunbooks0001, S12ErrorHandler001, S12ServiciosSim001, S12TriajeTickets01, S12ServidorMcp00001]
+        cmd: docker compose exec -T n8n n8n publish:workflow --id={{.ITEM}}
+      - docker compose restart n8n
+      - docker compose up -d --wait
+
+  triage:send:
+    desc: 'Envía un ticket de data/tickets al triaje (task triage:send -- 02_alto_correo)'
+    cmds:
+      - |
+        token="$(grep -E '^N8N_WEBHOOK_TOKEN=' .env 2>/dev/null | head -1 | cut -d= -f2-)"
+        curl -s -i -X POST {{.URL}}/webhook/tickets -H "X-API-Key: ${token:-token-tickets-solo-laboratorio}" -H "content-type: application/json" --data @data/tickets/{{default "01_critico_vpn" .CLI_ARGS}}.json
+        echo
+
+  triage:log:
+    desc: 'Muestra la bitácora simulada, con la url_aprobacion (task triage:log -- error filtra por tipo)'
+    cmds:
+      - |
+        curl -s "{{.URL}}/webhook/sim-registro{{if .CLI_ARGS}}?tipo={{.CLI_ARGS}}{{end}}" | python3 -I -c 'import sys, json; [print(json.dumps(e, ensure_ascii=False)) for e in json.load(sys.stdin)["entradas"]]'
+
+  triage:clear:
+    desc: Limpia la bitácora simulada
+    cmds:
+      - curl -s -X DELETE {{.URL}}/webhook/sim-registro
       - echo
 
   down:
