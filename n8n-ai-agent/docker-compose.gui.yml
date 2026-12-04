@@ -1,0 +1,8 @@
+# Opcional: publica Valkey SOLO en tu máquina para verlo con un cliente gráfico (p. ej. Another Redis Desktop Manager).
+#   task valkey:open     # abre 127.0.0.1:6380
+#   task valkey:close    # vuelve a dejarlo sin puerto publicado
+# Puerto 6380 para no chocar con un Redis que ya tengas en el 6379.
+services:
+  valkey:
+    ports:
+      - "127.0.0.1:6380:6379"

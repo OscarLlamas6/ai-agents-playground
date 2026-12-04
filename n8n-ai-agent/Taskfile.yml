@@ -81,6 +81,17 @@ tasks:
     cmds:
       - docker compose exec -T valkey sh < scripts/show_memory.sh
 
+  valkey:open:
+    desc: Publica Valkey en 127.0.0.1:6380 para verlo con un cliente gráfico
+    cmds:
+      - docker compose -f docker-compose.yml -f docker-compose.gui.yml up -d --wait valkey
+      - 'echo "Valkey en 127.0.0.1:6380 (contraseña: VALKEY_PASSWORD de tu .env)"'
+
+  valkey:close:
+    desc: Quita el puerto publicado de Valkey
+    cmds:
+      - docker compose up -d --wait valkey
+
   export:
     desc: Exporta todos los workflows a ./export (un JSON por workflow; sin secretos)
     cmds:

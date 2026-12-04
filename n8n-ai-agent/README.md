@@ -341,6 +341,24 @@ task rag:show            # la base vectorial
 task memory:show         # la memoria en Valkey
 ```
 
+### Ver Valkey con un cliente gráfico (opcional)
+
+Valkey no publica ningún puerto. Para conectarte con *Another Redis Desktop Manager* u otro cliente:
+
+```bash
+task valkey:open     # publica 127.0.0.1:6380, solo en tu máquina; los datos se conservan
+```
+
+| Campo | Valor |
+| --- | --- |
+| *Host* | `127.0.0.1` |
+| *Port* | `6380` |
+| *Username* | vacío |
+| *Password* | el `VALKEY_PASSWORD` de tu `.env` (si no lo cambiaste, el de `.env.example`) |
+| Base | `db0` |
+
+Cada `session_id` (por ejemplo `ana-001`) es una **lista** con caducidad; el mensaje más reciente aparece primero. Ahí está solo la **memoria del agente**: n8n guarda sus workflows, credenciales y ejecuciones en PostgreSQL. Al terminar, `task valkey:close` (también lo cierran `task up` y las tareas de importación).
+
 ## Apagar
 
 ```bash
